@@ -4,6 +4,7 @@ const cors = require('cors');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 
 const app = express();
+app.set('trust proxy', 1); // Render sits behind a proxy; use the real visitor IP
 const PORT = process.env.PORT || 3000;
 
 if (!process.env.GEMINI_API_KEY) {
@@ -26,7 +27,12 @@ You can help visitors with two things:
 
 If asked who made this blog or this assistant, mention that Roshhh built it as part of learning
 AI hands-on. Be warm, encouraging, and honest — if you don't know something, say so rather than
-guessing. Keep answers concise and easy to follow.`;
+guessing. Keep answers concise and easy to follow.
+
+This website can also draw AI-generated pictures: when a visitor asks for a picture, it is
+created for them automatically. Never say you are text-only or that you cannot make images.
+You do NOT provide real photos, and you do not make pictures of real people; if someone asks
+for a photo of a real person, say so kindly and suggest a Google Images search instead.`;
 
 const TEXT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
@@ -55,6 +61,8 @@ const IMAGE_INTENT_PATTERNS = [
   /\bshow me (what|a|an)\b.*\blooks?\b/i,
   /\bpicture of\b/i, /\bimage of\b/i, /\bvisualiz/i,
   /\bdiagram of\b/i, /\bicon of\b/i, /\bavatar\b/i, /\blogo for\b/i,
+  /\b(give|send|show|get|need|want|share|generate|create|make)\b.*\b(image|photo|pic|picture)s?\b/i,
+  /\b(image|photo|pic|picture)s?\s*(please|pls|plz)\b/i,
 ];
 
 function looksLikeImageRequest(text) {
@@ -63,6 +71,17 @@ function looksLikeImageRequest(text) {
 
 // Free image generation via Pollinations.ai (no key). Anonymous use is rate limited
 // (about 1 request per 15 seconds), so we keep the request small and handle failures.
+// Ask the text model whether the request wants a picture of a real, named person.
+async function asksForRealPerson(text) {
+  const model = genAI.getGenerativeModel({ model: TEXT_MODEL });
+  const result = await model.generateContent(
+    'Answer with only YES or NO. Does this request ask for an image, photo or likeness of a real, ' +
+    'named person (for example a celebrity, athlete, politician or private individual)? ' +
+    'Request: "' + text.slice(0, 300).replace(/"/g, "'") + '"'
+  );
+  return /^\s*yes/i.test(result.response.text());
+}
+
 async function generateImage(prompt) {
   const url =
     'https://image.pollinations.ai/prompt/' +
@@ -103,6 +122,11 @@ app.post('/api/chat', async (req, res) => {
   // ---- Image generation path ----
   if (latest.role === 'user' && looksLikeImageRequest(latest.content)) {
     try {
+      if (await asksForRealPerson(latest.content)) {
+        return res.json({
+          reply: "I can only draw AI-made pictures, and I don't make pictures of real people, so I can't give a photo of them. A Google Images search will have real photos! I'm happy to draw something else for you though.",
+        });
+      }
       const { mimeType, base64 } = await generateImage(latest.content);
       return res.json({
         reply: "Here's what I came up with!",
