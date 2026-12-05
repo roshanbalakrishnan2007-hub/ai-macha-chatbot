@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI MACHA — one machi's AI learning log</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg-a: #1E0B4B;
+    --bg-b: #6D1B8F;
+    --bg-c: #E0407A;
+    --bg-d: #F5A524;
+    --surface: rgba(255,255,255,0.08);
+    --surface-2: rgba(255,255,255,0.14);
+    --ink: #FFF9F0;
+    --ink-soft: rgba(255,249,240,0.72);
+    --amber: #FFC542;
+    --sage: #5EEAD4;
+    --rule: rgba(255,255,255,0.18);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+
+  body {
+    margin: 0;
+    color: var(--ink);
+    font-family: 'IBM Plex Sans', sans-serif;
+    line-height: 1.6;
+    background: linear-gradient(135deg, var(--bg-a) 0%, var(--bg-b) 38%, var(--bg-c) 68%, var(--bg-d) 100%);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+
+  /* soft glowing color blobs for depth */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background:
+      radial-gradient(600px circle at 15% 10%, rgba(94,234,212,0.25), transparent 60%),
+      radial-gradient(700px circle at 85% 25%, rgba(255,197,66,0.22), transparent 55%),
+      radial-gradient(650px circle at 30% 90%, rgba(224,64,122,0.28), transparent 55%);
+  }
+
+  .wrap { max-width: 760px; margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
+
+  header.hero {
+    padding: 88px 0 56px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .eyebrow {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--amber);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 22px;
+  }
+  .eyebrow::before {
+    content: "";
+    width: 7px; height: 7px;
+    background: var(--amber);
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  h1.title {
+    font-family: 'Fraunces', serif;
+    font-weight: 700;
+    font-size: clamp(42px, 8vw, 68px);
+    line-height: 1.02;
+    margin: 0 0 20px;
+    letter-spacing: -0.01em;
+  }
+  h1.title em {
+    font-style: italic;
+    font-weight: 500;
+    color: var(--amber);
+  }
+
+  .lede {
+    font-size: 18px;
+    color: var(--ink-soft);
+    max-width: 52ch;
+    margin: 0 0 28px;
+  }
+
+  .pinned {
+    display: inline-block;
+    background: var(--surface-2);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    padding: 9px 16px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    color: var(--sage);
+    font-weight: 500;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+    transform: rotate(-1deg);
+  }
+
+  .search-wrap {
+    display: flex;
+    justify-content: center;
+    margin: 40px 0 0;
+  }
+  .search-box {
+    width: 100%;
+    max-width: 440px;
+    position: relative;
+  }
+  .search-box input {
+    width: 100%;
+    padding: 14px 20px 14px 46px;
+    border-radius: 999px;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+    backdrop-filter: blur(14px);
+    color: var(--ink);
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 14.5px;
+    outline: none;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.18);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .search-box input::placeholder { color: var(--ink-soft); }
+  .search-box input:focus {
+    border-color: var(--sage);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.24), 0 0 0 3px rgba(94,234,212,0.2);
+  }
+  .search-box svg {
+    position: absolute;
+    left: 18px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 17px;
+    height: 17px;
+    color: var(--ink-soft);
+  }
+
+  .no-results {
+    text-align: center;
+    color: var(--ink-soft);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13.5px;
+    padding: 24px 0;
+    display: none;
+  }
+
+  /* Journal timeline */
+  section.log { padding: 56px 0 40px; }
+
+  .log-heading {
+    font-family: 'Fraunces', serif;
+    font-size: 26px;
+    font-weight: 600;
+    margin: 0 0 40px;
+  }
+
+  .entry {
+    display: grid;
+    grid-template-columns: 96px 1fr;
+    gap: 24px;
+    padding: 26px;
+    margin-bottom: 28px;
+    background: var(--surface);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--rule);
+    border-radius: 18px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.18);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .entry:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 18px 40px rgba(0,0,0,0.24);
+  }
+
+  .entry-date {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12.5px;
+    color: var(--sage);
+    font-weight: 500;
+    padding-top: 3px;
+  }
+
+  .entry-body h3 {
+    font-family: 'Fraunces', serif;
+    font-size: 21px;
+    font-weight: 600;
+    margin: 0 0 8px;
+  }
+  .entry-body p {
+    margin: 0 0 14px;
+    color: var(--ink-soft);
+    font-size: 15.5px;
+  }
+  .tag {
+    display: inline-block;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11.5px;
+    color: var(--bg-a);
+    background: var(--amber);
+    border-radius: 999px;
+    padding: 4px 12px;
+    margin-right: 6px;
+    font-weight: 500;
+  }
+
+  footer {
+    border-top: 1px solid var(--rule);
+    padding: 32px 0 64px;
+    color: var(--ink-soft);
+    font-size: 13.5px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  footer a { color: var(--ink); }
+
+  @media (max-width: 560px) {
+    .entry { grid-template-columns: 1fr; gap: 8px; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="eyebrow">AI MACHA · learning in public</div>
+      <h1 class="title">Chasing what <em>the machines</em><br>are learning to do.</h1>
+      <p class="lede">One machi's honest log of learning AI — the concepts that finally clicked, the projects that broke, and the "wait, that's actually how it works?" moments along the way.</p>
+      <span class="pinned">📌 currently learning: how embeddings actually work</span>
+
+      <div class="search-wrap">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="text" id="searchInput" placeholder="Search the log… try 'chatbot' or 'prompting'" />
+        </div>
+      </div>
+    </header>
+
+    <section class="log">
+      <h2 class="log-heading">The log</h2>
+
+      <div class="entry" data-search="chatbot shipped node api widget firstproject">
+        <div class="entry-date">AUG 10<br>2026</div>
+        <div class="entry-body">
+          <h3>I finally shipped a chatbot without knowing what half the code did</h3>
+          <p>Spent the week wiring up a small assistant for this site — Node, a couple of API calls, a widget that pops up in the corner. Broke it about six times before it worked. Writing up the whole process soon, mistakes included.</p>
+          <span class="tag">#chatbots</span><span class="tag">#firstproject</span>
+        </div>
+      </div>
+
+      <div class="entry" data-search="prompting skill clear specific instructions">
+        <div class="entry-date">AUG 03<br>2026</div>
+        <div class="entry-body">
+          <h3>Prompting is a skill, not a trick</h3>
+          <p>Used to think good prompts were about finding the right "magic words." Turns out it's closer to writing a clear brief for a very literal, very fast intern. Being specific beats being clever, every time.</p>
+          <span class="tag">#prompting</span>
+        </div>
+      </div>
+
+      <div class="entry" data-search="day1 starting log intro">
+        <div class="entry-date">JUL 22<br>2026</div>
+        <div class="entry-body">
+          <h3>Starting this log</h3>
+          <p>No grand plan here — just documenting what I actually learn about AI as I learn it, in real time, without pretending to be an expert on day one.</p>
+          <span class="tag">#day1</span>
+        </div>
+      </div>
+      <div class="no-results" id="noResults">No entries match that search — try a different word.</div>
+    </section>
+
+    <footer>
+      <span>AI MACHA — a personal learning log</span>
+      <span>Got a question? Ask the assistant in the corner →</span>
+    </footer>
+  </div>
+
+  <!-- Chatbot widget — served by the live Render server -->
+  <script src="https://ai-macha-chatbot.onrender.com/widget.js"
+          data-api-url="https://ai-macha-chatbot.onrender.com/api/chat"
+          data-name="AI MACHA Assistant"
+          data-greeting="Hey! Ask me anything about this blog or AI in general."></script>
+
+  <script>
+    const searchInput = document.getElementById('searchInput');
+    const entries = Array.from(document.querySelectorAll('.entry'));
+    const noResults = document.getElementById('noResults');
+
+    searchInput.addEventListener('input', () => {
+      const q = searchInput.value.trim().toLowerCase();
+      let visibleCount = 0;
+
+      entries.forEach((entry) => {
+        const haystack = (entry.dataset.search + ' ' + entry.textContent).toLowerCase();
+        const matches = q === '' || haystack.includes(q);
+        entry.style.display = matches ? '' : 'none';
+        if (matches) visibleCount++;
+      });
+
+      noResults.style.display = visibleCount === 0 ? 'block' : 'none';
+    });
+  </script>
+</body>
+</html>
