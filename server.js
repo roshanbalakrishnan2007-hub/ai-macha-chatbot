@@ -139,7 +139,11 @@ function looksLikeCurrentFactQuestion(text) {
 // write a short answer from the results. Returns null on any problem, so the caller can
 // fall back to the normal "I can't verify that" reply.
 async function answerWithSearch(question) {
-  if (!process.env.TAVILY_API_KEY) return null;
+  console.log('[search-v4] searching for:', question.slice(0, 60));
+  if (!process.env.TAVILY_API_KEY) {
+    console.error('[search-v4] TAVILY_API_KEY is missing on this server');
+    return null;
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25000);
@@ -153,12 +157,15 @@ async function answerWithSearch(question) {
       },
       body: JSON.stringify({ query: question.slice(0, 300), search_depth: 'basic', max_results: 4 }),
     });
+    console.log('[search-v4] Tavily responded with status', resp.status);
     if (!resp.ok) {
-      console.error('Search answer failed with status', resp.status);
+      const body = (await resp.text()).slice(0, 300);
+      console.error('[search-v4] Tavily FAILED. status=' + resp.status + ' body=' + body);
       return null;
     }
     const data = await resp.json();
     const results = (data.results || []).slice(0, 4);
+    console.log('[search-v4] Tavily results:', results.length);
     if (results.length === 0) return null;
 
     const context = results
@@ -178,13 +185,14 @@ async function answerWithSearch(question) {
     );
     const text = (result.response.text() || '').trim();
     if (!text) return null;
+    console.log('[search-v4] answer ready');
 
     const sources = [...new Set(results.map((r) => {
       try { return new URL(r.url).hostname.replace(/^www\./, ''); } catch (e) { return null; }
     }).filter(Boolean))].slice(0, 3);
     return sources.length ? text + '\n\nSources: ' + sources.join(', ') : text;
   } catch (err) {
-    console.error('Search answer error:', err.message);
+    console.error('[search-v4] ERROR:', err.message);
     return null;
   } finally {
     clearTimeout(timer);
@@ -255,4 +263,5 @@ app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
 app.listen(PORT, () => {
   console.log(`Chatbot server running at http://localhost:${PORT}`);
+  console.log('[search-v4] started. Tavily key is ' + (process.env.TAVILY_API_KEY ? 'SET' : 'MISSING'));
 });
