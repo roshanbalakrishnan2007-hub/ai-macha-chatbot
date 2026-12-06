@@ -52,7 +52,6 @@ answer to please them. Stay focused on AI and this blog: for unrelated topics, g
 friendly redirect. Only mention pictures or photos when the visitor asks for one.`;
 }
 
-const SEARCH_MODEL = process.env.GEMINI_SEARCH_MODEL || 'gemini-2.5-flash-lite';
 const TEXT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
 app.use(cors());
@@ -136,45 +135,53 @@ function looksLikeCurrentFactQuestion(text) {
   return CURRENT_FACT_PATTERNS.some((re) => re.test(text));
 }
 
-// Answer using Gemini's built-in Google Search grounding (REST call, so no SDK change).
-// Returns null on any problem, so the caller can fall back to the normal reply.
+// Answer current-fact questions: search the web with Tavily (free plan), then let Gemini
+// write a short answer from the results. Returns null on any problem, so the caller can
+// fall back to the normal "I can't verify that" reply.
 async function answerWithSearch(question) {
-  const today = new Date().toLocaleDateString('en-IN', { dateStyle: 'long', timeZone: 'Asia/Kolkata' });
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + SEARCH_MODEL + ':generateContent';
+  if (!process.env.TAVILY_API_KEY) return null;
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), 25000);
   try {
-    const resp = await fetch(url, {
+    const resp = await fetch('https://api.tavily.com/search', {
       method: 'POST',
       signal: controller.signal,
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{
-            text:
-              "You are the assistant on AI MACHA, a personal AI learning blog. Today's date is " + today + '. ' +
-              'Answer the visitor\'s question using the Google Search results. Be brief and clear. ' +
-              'If the search results do not give a clear answer, say you could not confirm it. Do not guess.',
-          }],
-        },
-        contents: [{ role: 'user', parts: [{ text: question }] }],
-        tools: [{ google_search: {} }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 500 },
-      }),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + process.env.TAVILY_API_KEY,
+      },
+      body: JSON.stringify({ query: question.slice(0, 300), search_depth: 'basic', max_results: 4 }),
     });
     if (!resp.ok) {
       console.error('Search answer failed with status', resp.status);
       return null;
     }
     const data = await resp.json();
-    const candidate = data.candidates && data.candidates[0];
-    const text = ((candidate && candidate.content && candidate.content.parts) || [])
-      .map((part) => part.text || '')
-      .join('')
-      .trim();
+    const results = (data.results || []).slice(0, 4);
+    if (results.length === 0) return null;
+
+    const context = results
+      .map((r, i) => '[' + (i + 1) + '] ' + (r.title || '') + '\n' + String(r.content || '').slice(0, 600))
+      .join('\n\n');
+
+    const today = new Date().toLocaleDateString('en-IN', { dateStyle: 'long', timeZone: 'Asia/Kolkata' });
+    const model = genAI.getGenerativeModel({
+      model: TEXT_MODEL,
+      systemInstruction:
+        "You are the assistant on AI MACHA, a personal AI learning blog. Today's date is " + today + '. ' +
+        "Answer the visitor's question using ONLY the web search results provided. Be brief and clear. " +
+        'If the results do not clearly answer it, say you could not confirm it. Do not guess.',
+    });
+    const result = await model.generateContent(
+      'Question: ' + question + '\n\nWeb search results:\n' + context
+    );
+    const text = (result.response.text() || '').trim();
     if (!text) return null;
-    const chunks = (candidate.groundingMetadata && candidate.groundingMetadata.groundingChunks) || [];
-    const sources = [...new Set(chunks.map((c) => c.web && c.web.title).filter(Boolean))].slice(0, 3);
+
+    const sources = [...new Set(results.map((r) => {
+      try { return new URL(r.url).hostname.replace(/^www\./, ''); } catch (e) { return null; }
+    }).filter(Boolean))].slice(0, 3);
     return sources.length ? text + '\n\nSources: ' + sources.join(', ') : text;
   } catch (err) {
     console.error('Search answer error:', err.message);
