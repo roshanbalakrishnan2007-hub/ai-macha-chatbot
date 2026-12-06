@@ -52,6 +52,7 @@ answer to please them. Stay focused on AI and this blog: for unrelated topics, g
 friendly redirect. Only mention pictures or photos when the visitor asks for one.`;
 }
 
+const SEARCH_MODEL = process.env.GEMINI_SEARCH_MODEL || 'gemini-2.5-flash-lite';
 const TEXT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
 app.use(cors());
@@ -120,6 +121,69 @@ async function generateImage(prompt) {
   }
 }
 
+// Questions about changing, real-world facts (offices, news, scores, prices...).
+const CURRENT_FACT_PATTERNS = [
+  /\b(current|currently|latest|recent|recently|today|tonight|right now|this year|this week)\b/i,
+  /\b(who is|who's|who was|who won|who are)\b/i,
+  /\b(news|score|result|results|winner|election|captain|president|prime minister|chief minister|minister|ceo|price|weather|release date|rate)\b/i,
+  /\b(cm|pm)\b/i,
+];
+// Questions about this blog/assistant should never trigger a web search.
+const NOT_FACT_SEARCH = /\b(roshhh|this blog|ai macha|macha|this website|this site|this assistant|you|your)\b/i;
+
+function looksLikeCurrentFactQuestion(text) {
+  if (NOT_FACT_SEARCH.test(text)) return false;
+  return CURRENT_FACT_PATTERNS.some((re) => re.test(text));
+}
+
+// Answer using Gemini's built-in Google Search grounding (REST call, so no SDK change).
+// Returns null on any problem, so the caller can fall back to the normal reply.
+async function answerWithSearch(question) {
+  const today = new Date().toLocaleDateString('en-IN', { dateStyle: 'long', timeZone: 'Asia/Kolkata' });
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + SEARCH_MODEL + ':generateContent';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{
+            text:
+              "You are the assistant on AI MACHA, a personal AI learning blog. Today's date is " + today + '. ' +
+              'Answer the visitor\'s question using the Google Search results. Be brief and clear. ' +
+              'If the search results do not give a clear answer, say you could not confirm it. Do not guess.',
+          }],
+        },
+        contents: [{ role: 'user', parts: [{ text: question }] }],
+        tools: [{ google_search: {} }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 500 },
+      }),
+    });
+    if (!resp.ok) {
+      console.error('Search answer failed with status', resp.status);
+      return null;
+    }
+    const data = await resp.json();
+    const candidate = data.candidates && data.candidates[0];
+    const text = ((candidate && candidate.content && candidate.content.parts) || [])
+      .map((part) => part.text || '')
+      .join('')
+      .trim();
+    if (!text) return null;
+    const chunks = (candidate.groundingMetadata && candidate.groundingMetadata.groundingChunks) || [];
+    const sources = [...new Set(chunks.map((c) => c.web && c.web.title).filter(Boolean))].slice(0, 3);
+    return sources.length ? text + '\n\nSources: ' + sources.join(', ') : text;
+  } catch (err) {
+    console.error('Search answer error:', err.message);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 app.post('/api/chat', async (req, res) => {
   const ip = req.ip;
   if (isRateLimited(ip)) {
@@ -156,6 +220,12 @@ app.post('/api/chat', async (req, res) => {
         reply: "I couldn't make that image right now. The free image service is busy or limits how fast I can ask. Please try again in about 15 seconds!",
       });
     }
+  }
+
+  // ---- Current-facts path: answer using Google Search, fall back if unavailable ----
+  if (latest.role === 'user' && looksLikeCurrentFactQuestion(latest.content)) {
+    const searched = await answerWithSearch(latest.content);
+    if (searched) return res.json({ reply: searched });
   }
 
   // ---- Normal text chat path ----
