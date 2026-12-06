@@ -34,6 +34,24 @@ created for them automatically. Never say you are text-only or that you cannot m
 You do NOT provide real photos, and you do not make pictures of real people; if someone asks
 for a photo of a real person, say so kindly and suggest a Google Images search instead.`;
 
+// Adds today's date and honesty rules to the instructions on every request.
+function buildSystemPrompt() {
+  const today = new Date().toLocaleDateString('en-IN', {
+    dateStyle: 'long',
+    timeZone: 'Asia/Kolkata',
+  });
+  return SYSTEM_PROMPT + `
+
+Today's date is ${today}. You have no internet access and cannot look anything up, so what you
+know about recent events may be out of date. For questions about current facts (who currently
+holds an office, news, sports results, prices, election results), do not state an answer as
+certain: say kindly that you cannot verify current information and suggest a trusted news site
+or a Google search. Never say or imply that you checked or cross-checked something. If a visitor
+pushes back, stay honest and explain what you can and cannot verify instead of changing your
+answer to please them. Stay focused on AI and this blog: for unrelated topics, give a short,
+friendly redirect. Only mention pictures or photos when the visitor asks for one.`;
+}
+
 const TEXT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
 app.use(cors());
@@ -142,7 +160,7 @@ app.post('/api/chat', async (req, res) => {
 
   // ---- Normal text chat path ----
   try {
-    const model = genAI.getGenerativeModel({ model: TEXT_MODEL, systemInstruction: SYSTEM_PROMPT });
+    const model = genAI.getGenerativeModel({ model: TEXT_MODEL, systemInstruction: buildSystemPrompt() });
     const history = trimmed.slice(0, -1).map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.content }],
